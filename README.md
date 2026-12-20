@@ -1,3 +1,76 @@
 # monitoring
 
-Минималистичный системный монитор в трее Linux: CPU, RAM, сеть и свободное место на диске.
+A minimal Linux system tray monitor: CPU, RAM, network and disk usage at a glance.
+
+It lives in your system tray as a small colored circle, updating once per second. Click the icon to see the current metrics in a menu.
+
+## Features
+
+- **CPU usage** — global CPU load in percent.
+- **RAM usage** — used / total memory.
+- **Network** — current download and upload rates (all interfaces combined).
+- **Disk** — free space on `/` (falls back to the first detected disk).
+- **Color-coded tray icon** — green below 60% load, amber from 60% to 85%, red above 85%. Load is the maximum of CPU and memory usage.
+- **Tooltip** — all metrics at a glance on hover.
+- **Quit** — exit cleanly from the tray menu.
+
+## Requirements
+
+Linux with a system tray (X11 or a Wayland compositor supporting the StatusNotifier/AppIndicator protocol).
+
+- Rust toolchain (stable, edition 2024)
+- GTK 3 development libraries
+- AppIndicator development libraries
+
+On Ubuntu / Debian:
+
+```bash
+sudo apt install libgtk-3-dev libayatana-appindicator3-dev
+```
+
+On GNOME, install the [AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/) extension to see tray icons.
+
+## Build & run
+
+```bash
+cargo build --release
+./target/release/monitoring
+```
+
+Or run directly from source:
+
+```bash
+cargo run
+```
+
+## Usage
+
+- The tray icon appears in your panel and refreshes once per second.
+- **Click the icon** to open the menu with current CPU, RAM, network and disk metrics.
+- Choose **Quit** in the menu to exit.
+- Hover the icon to see the tooltip with all metrics.
+- The icon color reflects load (max of CPU and memory usage): green < 60%, amber 60–85%, red > 85%.
+
+## Project structure
+
+```
+src/
+├── main.rs     # entry point
+├── app.rs      # GTK/glib event loop, 1s refresh timer, tray lifecycle
+├── metrics.rs  # sysinfo collector and metric snapshot
+├── format.rs   # byte, rate and percent formatting
+├── icon.rs     # generates the colored tray icon as RGBA pixels
+└── tray.rs     # tray menu: metric rows and Quit item
+```
+
+## Tech stack
+
+- [Rust](https://www.rust-lang.org/)
+- [sysinfo](https://crates.io/crates/sysinfo) — CPU, memory, network and disk metrics
+- [tray-icon](https://crates.io/crates/tray-icon) — system tray icon
+- [muda](https://crates.io/crates/muda) — native menu
+- [gtk](https://crates.io/crates/gtk) / [glib](https://crates.io/crates/glib) — event loop and Linux integration
+
+## License
+
+[MIT](LICENSE) © 2026 Weit145
