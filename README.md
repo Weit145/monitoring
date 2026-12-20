@@ -11,7 +11,7 @@ It lives in your system tray as a small colored circle, updating once per second
 - **Network** — current download and upload rates (all interfaces combined).
 - **Disk** — free space on `/` (falls back to the first detected disk).
 - **Color-coded tray icon** — green below 60% load, amber from 60% to 85%, red above 85%. Load is the maximum of CPU and memory usage.
-- **Tooltip** — all metrics at a glance on hover.
+- **Metrics in the tray menu** — CPU, RAM, Net and Disk at a glance by clicking the icon (a hover tooltip is also set for cross-platform use, but is usually not shown on Linux).
 - **Quit** — exit cleanly from the tray menu.
 
 ## Requirements
@@ -48,7 +48,7 @@ cargo run
 - The tray icon appears in your panel and refreshes once per second.
 - **Click the icon** to open the menu with current CPU, RAM, network and disk metrics.
 - Choose **Quit** in the menu to exit.
-- Hover the icon to see the tooltip with all metrics.
+- On Linux (StatusNotifier/AppIndicator), the hover tooltip is usually not displayed; the code sets it for cross-platform use, but here the metrics (CPU, RAM, Net, Disk) are available in the menu by clicking the icon.
 - The icon color reflects load (max of CPU and memory usage): green < 60%, amber 60–85%, red > 85%.
 
 ## Project structure
