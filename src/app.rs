@@ -38,6 +38,7 @@ pub fn run() -> anyhow::Result<()> {
     let menu_for_tick = menu.clone();
     let tray_for_tick = tray.clone();
     let mut last_icon = Some(rgba);
+    let mut icon_ticks: u32 = 0;
 
     glib::timeout_add_seconds_local(1, move || {
         while let Ok(event) = MenuEvent::receiver().try_recv() {
@@ -56,17 +57,24 @@ pub fn run() -> anyhow::Result<()> {
         }
 
         push_history(&mut history, load_fraction(&snapshot));
-        let (rgba, width, height) = icon_rgba(history.make_contiguous());
-        if last_icon.as_deref() != Some(rgba.as_slice()) {
-            match Icon::from_rgba(rgba.clone(), width, height) {
-                Ok(icon) => {
-                    if let Err(err) = tray_for_tick.set_icon(Some(icon)) {
-                        eprintln!("warning: failed to update tray icon: {err}");
-                    } else {
-                        last_icon = Some(rgba);
+
+        // tray-icon recreates its temporary icon file on every set_icon call on
+        // Linux, so redraw the sparkline at most once every two ticks.
+        icon_ticks += 1;
+        if icon_ticks >= 2 {
+            icon_ticks = 0;
+            let (rgba, width, height) = icon_rgba(history.make_contiguous());
+            if last_icon.as_deref() != Some(rgba.as_slice()) {
+                match Icon::from_rgba(rgba.clone(), width, height) {
+                    Ok(icon) => {
+                        if let Err(err) = tray_for_tick.set_icon(Some(icon)) {
+                            eprintln!("warning: failed to update tray icon: {err}");
+                        } else {
+                            last_icon = Some(rgba);
+                        }
                     }
+                    Err(err) => eprintln!("warning: failed to create tray icon image: {err}"),
                 }
-                Err(err) => eprintln!("warning: failed to create tray icon image: {err}"),
             }
         }
 

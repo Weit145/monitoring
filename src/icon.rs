@@ -1,10 +1,16 @@
-const SIZE: u32 = 22;
+pub const ICON_SIZE: u32 = 32;
 pub const HISTORY_LEN: usize = 12;
 
-const PADDING: f32 = 2.0;
-const HALF_THICKNESS: f32 = 0.9;
-const DOT_RADIUS: f32 = 1.4;
-const FILL_STRENGTH: f32 = 0.25;
+const SIZE: u32 = ICON_SIZE;
+
+const CHIP_INSET: f32 = 1.0;
+const CHIP_RADIUS: f32 = 8.0;
+const CHIP_ALPHA: f32 = 0.25;
+
+const GRAPH_PADDING: f32 = 5.0;
+const HALF_THICKNESS: f32 = 2.0;
+const DOT_RADIUS: f32 = 3.0;
+const FILL_STRENGTH: f32 = 0.35;
 
 const GREEN: [u8; 3] = [52, 199, 89];
 const AMBER: [u8; 3] = [255, 159, 10];
@@ -40,10 +46,10 @@ pub fn icon_rgba(history: &[f32]) -> (Vec<u8>, u32, u32) {
 
     let w = SIZE as f32;
     let h = SIZE as f32;
-    let x_min = PADDING;
-    let x_max = w - 1.0 - PADDING;
-    let y_min = PADDING;
-    let y_max = h - 1.0 - PADDING;
+    let x_min = GRAPH_PADDING;
+    let x_max = w - 1.0 - GRAPH_PADDING;
+    let y_min = GRAPH_PADDING;
+    let y_max = h - 1.0 - GRAPH_PADDING;
     let n = values.len();
 
     let points: Vec<(f32, f32)> = values
@@ -66,7 +72,8 @@ pub fn icon_rgba(history: &[f32]) -> (Vec<u8>, u32, u32) {
         let y = py as f32 + 0.5;
         for px in 0..SIZE {
             let x = px as f32 + 0.5;
-            let mut coverage: f32 = 0.0;
+
+            let mut coverage = chip_coverage(x, y) * CHIP_ALPHA;
 
             if n > 1 {
                 let mut dist = f32::INFINITY;
@@ -76,18 +83,20 @@ pub fn icon_rgba(history: &[f32]) -> (Vec<u8>, u32, u32) {
                         dist = d;
                     }
                 }
-                coverage = (HALF_THICKNESS + 0.5 - dist).clamp(0.0, 1.0);
+                let line = (HALF_THICKNESS + 0.5 - dist).clamp(0.0, 1.0);
+                coverage = over(line, coverage);
 
-                if x >= x_min && x <= x_max {
+                if x >= x_min && x <= x_max + 0.5 && y <= y_max + 0.5 {
                     let curve_y = polyline_y(&points, x);
                     let below = (y - curve_y + 0.5).clamp(0.0, 1.0);
-                    coverage = coverage.max(below * FILL_STRENGTH);
+                    let fill = below * FILL_STRENGTH;
+                    coverage = over(fill, coverage);
                 }
             }
 
             let dot_dist = ((x - last_point.0).powi(2) + (y - last_point.1).powi(2)).sqrt();
-            let dot_coverage = (DOT_RADIUS + 0.5 - dot_dist).clamp(0.0, 1.0);
-            coverage = coverage.max(dot_coverage);
+            let dot = (DOT_RADIUS + 0.5 - dot_dist).clamp(0.0, 1.0);
+            coverage = over(dot, coverage);
 
             let alpha = (coverage * 255.0).round() as u8;
             let i = ((py * SIZE + px) * 4) as usize;
@@ -99,6 +108,23 @@ pub fn icon_rgba(history: &[f32]) -> (Vec<u8>, u32, u32) {
     }
 
     (pixels, SIZE, SIZE)
+}
+
+fn over(top: f32, bottom: f32) -> f32 {
+    top + bottom * (1.0 - top)
+}
+
+fn chip_coverage(x: f32, y: f32) -> f32 {
+    let center = SIZE as f32 / 2.0;
+    let half = center - CHIP_INSET;
+    let inner = half - CHIP_RADIUS;
+
+    let qx = (x - center).abs() - inner;
+    let qy = (y - center).abs() - inner;
+    let outside = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt();
+    let distance = outside + qx.max(qy).min(0.0) - CHIP_RADIUS;
+
+    (0.5 - distance).clamp(0.0, 1.0)
 }
 
 fn distance_to_segment(x: f32, y: f32, a: (f32, f32), b: (f32, f32)) -> f32 {
@@ -144,56 +170,69 @@ mod tests {
         (0..SIZE).any(|x| opaque(rgba, x, y))
     }
 
-    fn row_is_transparent(rgba: &[u8], y: u32) -> bool {
-        (0..SIZE).all(|x| pixel(rgba, x, y)[3] == 0)
+    fn row_max_alpha(rgba: &[u8], y: u32) -> u8 {
+        (0..SIZE).map(|x| pixel(rgba, x, y)[3]).max().unwrap_or(0)
     }
 
-    fn opaque_colors(rgba: &[u8]) -> Vec<[u8; 3]> {
-        (0..SIZE * SIZE)
-            .filter_map(|i| {
-                let idx = (i * 4) as usize;
-                let a = rgba[idx + 3];
-                (a == 255).then(|| [rgba[idx], rgba[idx + 1], rgba[idx + 2]])
-            })
-            .collect()
+    fn most_opaque_color(rgba: &[u8]) -> [u8; 3] {
+        let idx = (0..SIZE * SIZE)
+            .map(|i| (i * 4) as usize)
+            .max_by_key(|&idx| rgba[idx + 3])
+            .unwrap();
+        [rgba[idx], rgba[idx + 1], rgba[idx + 2]]
     }
 
     #[test]
     fn dimensions_and_buffer_size() {
         let (rgba, width, height) = icon_rgba(&[0.5; HISTORY_LEN]);
-        assert_eq!(width, 22);
-        assert_eq!(height, 22);
-        assert_eq!(rgba.len(), 22 * 22 * 4);
+        assert_eq!(ICON_SIZE, 32);
+        assert_eq!(width, ICON_SIZE);
+        assert_eq!(height, ICON_SIZE);
+        assert_eq!(rgba.len(), (ICON_SIZE * ICON_SIZE * 4) as usize);
         assert_eq!(HISTORY_LEN, 12);
     }
 
     #[test]
     fn empty_history_is_fully_transparent() {
         let (rgba, width, height) = icon_rgba(&[]);
-        assert_eq!(width, 22);
-        assert_eq!(height, 22);
-        assert_eq!(rgba.len(), 22 * 22 * 4);
+        assert_eq!(width, ICON_SIZE);
+        assert_eq!(height, ICON_SIZE);
+        assert_eq!(rgba.len(), (ICON_SIZE * ICON_SIZE * 4) as usize);
         assert!(rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 0));
     }
 
     #[test]
-    fn zeros_draw_near_bottom_and_leave_top_transparent() {
+    fn zeros_draw_near_bottom_and_upper_rows_show_only_chip() {
         let (rgba, _, _) = icon_rgba(&[0.0; HISTORY_LEN]);
-        assert!(row_has_opaque(&rgba, 18));
-        assert!(row_has_opaque(&rgba, 19));
-        for y in 0..15 {
-            assert!(row_is_transparent(&rgba, y), "row {y} should be empty");
+        assert!(row_has_opaque(&rgba, 24));
+        assert!(row_has_opaque(&rgba, 26));
+        for y in 0..20 {
+            assert!(
+                row_max_alpha(&rgba, y) < 90,
+                "row {y} should contain only the faint chip"
+            );
         }
     }
 
     #[test]
     fn ones_draw_near_top() {
         let (rgba, _, _) = icon_rgba(&[1.0; HISTORY_LEN]);
-        assert!(row_has_opaque(&rgba, 1));
-        assert!(row_has_opaque(&rgba, 2));
-        for y in 12..SIZE {
-            assert!(!row_has_opaque(&rgba, y), "row {y} should not be solid");
+        assert!(row_has_opaque(&rgba, 4));
+        assert!(row_has_opaque(&rgba, 5));
+        for y in 14..SIZE {
+            assert!(
+                !row_has_opaque(&rgba, y),
+                "row {y} should not contain solid pixels"
+            );
         }
+    }
+
+    #[test]
+    fn chip_is_present_even_for_zero_history() {
+        let (rgba, _, _) = icon_rgba(&[0.0; HISTORY_LEN]);
+        assert!(pixel(&rgba, 4, 4)[3] > 0);
+        assert!(pixel(&rgba, 16, 16)[3] > 0);
+        assert_eq!(pixel(&rgba, 0, 0)[3], 0);
     }
 
     #[test]
@@ -213,25 +252,19 @@ mod tests {
     #[test]
     fn line_color_follows_last_value() {
         let (green, _, _) = icon_rgba(&[0.2; HISTORY_LEN]);
-        let colors = opaque_colors(&green);
-        assert!(!colors.is_empty());
-        assert!(colors.iter().all(|&c| c == GREEN));
+        assert_eq!(most_opaque_color(&green), GREEN);
 
         let (amber, _, _) = icon_rgba(&[0.7; HISTORY_LEN]);
-        let colors = opaque_colors(&amber);
-        assert!(!colors.is_empty());
-        assert!(colors.iter().all(|&c| c == AMBER));
+        assert_eq!(most_opaque_color(&amber), AMBER);
 
         let (red, _, _) = icon_rgba(&[0.95; HISTORY_LEN]);
-        let colors = opaque_colors(&red);
-        assert!(!colors.is_empty());
-        assert!(colors.iter().all(|&c| c == RED));
+        assert_eq!(most_opaque_color(&red), RED);
 
         // Threshold boundaries: amber includes 0.6 and 0.85, red starts above 0.85.
         let (at_60, _, _) = icon_rgba(&[0.6; HISTORY_LEN]);
-        assert!(opaque_colors(&at_60).iter().all(|&c| c == AMBER));
+        assert_eq!(most_opaque_color(&at_60), AMBER);
         let (at_85, _, _) = icon_rgba(&[0.85; HISTORY_LEN]);
-        assert!(opaque_colors(&at_85).iter().all(|&c| c == AMBER));
+        assert_eq!(most_opaque_color(&at_85), AMBER);
     }
 
     #[test]
@@ -239,7 +272,7 @@ mod tests {
         let mut history = [0.2; HISTORY_LEN];
         history[HISTORY_LEN - 1] = 0.95;
         let (rgba, _, _) = icon_rgba(&history);
-        assert!(opaque_colors(&rgba).iter().all(|&c| c == RED));
+        assert_eq!(most_opaque_color(&rgba), RED);
     }
 
     #[test]
@@ -259,8 +292,8 @@ mod tests {
     #[test]
     fn single_point_history_draws_accent_only() {
         let (rgba, width, height) = icon_rgba(&[0.5]);
-        assert_eq!(width, 22);
-        assert_eq!(height, 22);
-        assert!(!opaque_colors(&rgba).is_empty());
+        assert_eq!(width, ICON_SIZE);
+        assert_eq!(height, ICON_SIZE);
+        assert!(row_has_opaque(&rgba, 16));
     }
 }

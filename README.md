@@ -2,7 +2,7 @@
 
 A minimal Linux system tray monitor: CPU, RAM, network and disk usage at a glance.
 
-It lives in your system tray as a tiny live sparkline (mini graph) of recent load history, updating once per second. Click the icon to see the current metrics in a menu.
+It lives in your system tray as a tiny live sparkline (mini graph) of recent load history, sampled once per second and redrawn every couple of seconds. Click the icon to see the current metrics in a menu.
 
 ## Features
 
@@ -45,7 +45,7 @@ cargo run
 
 ## Usage
 
-- The tray icon appears in your panel as a live sparkline of recent load and refreshes once per second.
+- The tray icon appears in your panel as a live sparkline of recent load on a rounded badge; samples are collected once per second and the icon is redrawn about every two seconds to avoid needless tray churn.
 - **Click the icon** to open the menu with current CPU, RAM, network and disk metrics.
 - Choose **Quit** in the menu to exit.
 - On Linux (StatusNotifier/AppIndicator), the hover tooltip is usually not displayed; the code sets it for cross-platform use, but here the metrics (CPU, RAM, Net, Disk) are available in the menu by clicking the icon.
