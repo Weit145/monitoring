@@ -2,7 +2,7 @@
 
 A minimal Linux system tray monitor: CPU, RAM, network and disk usage at a glance.
 
-It lives in your system tray as a small colored circle, updating once per second. Click the icon to see the current metrics in a menu.
+It lives in your system tray as a tiny live sparkline (mini graph) of recent load history, updating once per second. Click the icon to see the current metrics in a menu.
 
 ## Features
 
@@ -10,7 +10,7 @@ It lives in your system tray as a small colored circle, updating once per second
 - **RAM usage** — used / total memory.
 - **Network** — current download and upload rates (all interfaces combined).
 - **Disk** — free space on `/` (falls back to the first detected disk).
-- **Color-coded tray icon** — green below 60% load, amber from 60% to 85%, red above 85%. Load is the maximum of CPU and memory usage.
+- **Live sparkline tray icon** — a minimalist mini graph of the last 12 load samples. The line is colored by the current load: green below 60%, amber from 60% to 85%, red above 85%. Load is the maximum of CPU and memory usage.
 - **Metrics in the tray menu** — CPU, RAM, Net and Disk at a glance by clicking the icon (a hover tooltip is also set for cross-platform use, but is usually not shown on Linux).
 - **Quit** — exit cleanly from the tray menu.
 
@@ -45,11 +45,11 @@ cargo run
 
 ## Usage
 
-- The tray icon appears in your panel and refreshes once per second.
+- The tray icon appears in your panel as a live sparkline of recent load and refreshes once per second.
 - **Click the icon** to open the menu with current CPU, RAM, network and disk metrics.
 - Choose **Quit** in the menu to exit.
 - On Linux (StatusNotifier/AppIndicator), the hover tooltip is usually not displayed; the code sets it for cross-platform use, but here the metrics (CPU, RAM, Net, Disk) are available in the menu by clicking the icon.
-- The icon color reflects load (max of CPU and memory usage): green < 60%, amber 60–85%, red > 85%.
+- The sparkline line color reflects current load (max of CPU and memory usage): green < 60%, amber 60–85%, red > 85%.
 
 ## Project structure
 
@@ -59,7 +59,7 @@ src/
 ├── app.rs      # GTK/glib event loop, 1s refresh timer, tray lifecycle
 ├── metrics.rs  # sysinfo collector and metric snapshot
 ├── format.rs   # byte, rate and percent formatting
-├── icon.rs     # generates the colored tray icon as RGBA pixels
+├── icon.rs     # renders the sparkline tray icon as RGBA pixels
 └── tray.rs     # tray menu: metric rows and Quit item
 ```
 

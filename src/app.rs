@@ -1,10 +1,12 @@
+use std::collections::VecDeque;
+
 use anyhow::Context;
 use glib::ControlFlow;
 use muda::MenuEvent;
 use tray_icon::{Icon, TrayIconBuilder};
 
 use crate::format;
-use crate::icon::icon_rgba;
+use crate::icon::{HISTORY_LEN, icon_rgba};
 use crate::metrics::{Collector, Snapshot};
 use crate::tray;
 
@@ -18,7 +20,9 @@ pub fn run() -> anyhow::Result<()> {
 
     let menu = tray::build()?;
 
-    let (rgba, width, height) = icon_rgba(load_fraction(&snapshot));
+    let initial_load = load_fraction(&snapshot);
+    let mut history: VecDeque<f32> = std::iter::repeat_n(initial_load, HISTORY_LEN).collect();
+    let (rgba, width, height) = icon_rgba(history.make_contiguous());
     let icon =
         Icon::from_rgba(rgba.clone(), width, height).context("failed to create tray icon image")?;
 
@@ -51,7 +55,8 @@ pub fn run() -> anyhow::Result<()> {
             eprintln!("warning: failed to update tray tooltip: {err}");
         }
 
-        let (rgba, width, height) = icon_rgba(load_fraction(&snapshot));
+        push_history(&mut history, load_fraction(&snapshot));
+        let (rgba, width, height) = icon_rgba(history.make_contiguous());
         if last_icon.as_deref() != Some(rgba.as_slice()) {
             match Icon::from_rgba(rgba.clone(), width, height) {
                 Ok(icon) => {
@@ -70,6 +75,13 @@ pub fn run() -> anyhow::Result<()> {
 
     gtk::main();
     Ok(())
+}
+
+fn push_history(history: &mut VecDeque<f32>, load: f32) {
+    while history.len() >= HISTORY_LEN {
+        history.pop_front();
+    }
+    history.push_back(load);
 }
 
 fn load_fraction(snapshot: &Snapshot) -> f32 {
@@ -107,6 +119,24 @@ mod tests {
             ..Snapshot::default()
         };
         assert_eq!(load_fraction(&mem_bound), 0.9);
+    }
+
+    #[test]
+    fn history_keeps_latest_values_in_order() {
+        let mut history: VecDeque<f32> = std::iter::repeat_n(0.2, HISTORY_LEN).collect();
+
+        push_history(&mut history, 0.9);
+
+        assert_eq!(history.len(), HISTORY_LEN);
+        assert_eq!(history.front().copied(), Some(0.2));
+        assert_eq!(history.back().copied(), Some(0.9));
+
+        for i in 0..HISTORY_LEN - 1 {
+            push_history(&mut history, i as f32 / 10.0);
+        }
+        assert_eq!(history.len(), HISTORY_LEN);
+        assert_eq!(history.front().copied(), Some(0.9));
+        assert_eq!(history.back().copied(), Some(1.0));
     }
 
     #[test]
