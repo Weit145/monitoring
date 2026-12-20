@@ -1,3 +1,134 @@
+use anyhow::Context;
+use glib::ControlFlow;
+use muda::MenuEvent;
+use tray_icon::{Icon, TrayIconBuilder};
+
+use crate::format;
+use crate::icon::icon_rgba;
+use crate::metrics::{Collector, Snapshot};
+use crate::tray;
+
 pub fn run() -> anyhow::Result<()> {
+    gtk::init()
+        .context("failed to initialize GTK; is a display available (DISPLAY / WAYLAND_DISPLAY)?")?;
+
+    let mut collector = Collector::new();
+    let snapshot = collector.refresh();
+    let tooltip = format::tooltip(&snapshot);
+
+    let menu = tray::build()?;
+
+    let (rgba, width, height) = icon_rgba(load_fraction(&snapshot));
+    let icon =
+        Icon::from_rgba(rgba.clone(), width, height).context("failed to create tray icon image")?;
+
+    let tray = TrayIconBuilder::new()
+        .with_menu(Box::new(menu.menu.clone()))
+        .with_icon(icon)
+        .with_tooltip(&tooltip)
+        .build()
+        .context("failed to create system tray icon")?;
+
+    tray::update(&menu, &snapshot, &tooltip);
+
+    let menu_for_tick = menu.clone();
+    let tray_for_tick = tray.clone();
+    let mut last_icon = Some(rgba);
+
+    glib::timeout_add_seconds_local(1, move || {
+        while let Ok(event) = MenuEvent::receiver().try_recv() {
+            if menu_for_tick.is_quit(&event.id) {
+                gtk::main_quit();
+                return ControlFlow::Break;
+            }
+        }
+
+        let snapshot = collector.refresh();
+        let tooltip = format::tooltip(&snapshot);
+        tray::update(&menu_for_tick, &snapshot, &tooltip);
+
+        if let Err(err) = tray_for_tick.set_tooltip(Some(&tooltip)) {
+            eprintln!("warning: failed to update tray tooltip: {err}");
+        }
+
+        let (rgba, width, height) = icon_rgba(load_fraction(&snapshot));
+        if last_icon.as_deref() != Some(rgba.as_slice()) {
+            match Icon::from_rgba(rgba.clone(), width, height) {
+                Ok(icon) => {
+                    if let Err(err) = tray_for_tick.set_icon(Some(icon)) {
+                        eprintln!("warning: failed to update tray icon: {err}");
+                    } else {
+                        last_icon = Some(rgba);
+                    }
+                }
+                Err(err) => eprintln!("warning: failed to create tray icon image: {err}"),
+            }
+        }
+
+        ControlFlow::Continue
+    });
+
+    gtk::main();
     Ok(())
+}
+
+fn load_fraction(snapshot: &Snapshot) -> f32 {
+    let mem_pct = if snapshot.mem_total > 0 {
+        snapshot.mem_used as f32 / snapshot.mem_total as f32 * 100.0
+    } else {
+        0.0
+    };
+    let load = snapshot.cpu_percent.max(mem_pct) / 100.0;
+    if load.is_finite() {
+        load.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn load_uses_max_of_cpu_and_memory() {
+        let cpu_bound = Snapshot {
+            cpu_percent: 50.0,
+            mem_used: 25,
+            mem_total: 100,
+            ..Snapshot::default()
+        };
+        assert_eq!(load_fraction(&cpu_bound), 0.5);
+
+        let mem_bound = Snapshot {
+            cpu_percent: 10.0,
+            mem_used: 90,
+            mem_total: 100,
+            ..Snapshot::default()
+        };
+        assert_eq!(load_fraction(&mem_bound), 0.9);
+    }
+
+    #[test]
+    fn load_handles_zero_total_and_non_finite() {
+        let no_mem = Snapshot {
+            cpu_percent: 30.0,
+            mem_used: 10,
+            mem_total: 0,
+            ..Snapshot::default()
+        };
+        assert_eq!(load_fraction(&no_mem), 0.3);
+
+        let nan = Snapshot {
+            cpu_percent: f32::NAN,
+            ..Snapshot::default()
+        };
+        assert_eq!(load_fraction(&nan), 0.0);
+
+        let over = Snapshot {
+            cpu_percent: 150.0,
+            ..Snapshot::default()
+        };
+        assert_eq!(load_fraction(&over), 1.0);
+    }
 }

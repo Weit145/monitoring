@@ -564,6 +564,8 @@ name = "monitoring"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "glib",
+ "gtk",
  "muda",
  "sysinfo",
  "tray-icon",
