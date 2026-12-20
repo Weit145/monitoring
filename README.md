@@ -43,6 +43,16 @@ Or run directly from source:
 cargo run
 ```
 
+## Add to Ubuntu Dock
+
+Install the app icon and a desktop launcher, and pin it to the dock on the left:
+
+```bash
+./scripts/install-dock.sh
+```
+
+The script builds the release binary if needed, installs `assets/monitoring.svg` into the user icon theme, creates `~/.local/share/applications/monitoring.desktop`, and adds it to GNOME's favorite apps. Clicking the dock icon starts the app; launching it again while it is already running is ignored.
+
 ## Usage
 
 - The tray icon appears in your panel as a live sparkline of recent load on a rounded badge; samples are collected once per second and the icon is redrawn about every two seconds to avoid needless tray churn.
@@ -56,11 +66,15 @@ cargo run
 ```
 src/
 ├── main.rs     # entry point
-├── app.rs      # GTK/glib event loop, 1s refresh timer, tray lifecycle
+├── app.rs      # GTK/glib event loop, 1s refresh timer, tray lifecycle, single-instance lock
 ├── metrics.rs  # sysinfo collector and metric snapshot
 ├── format.rs   # byte, rate and percent formatting
 ├── icon.rs     # renders the sparkline tray icon as RGBA pixels
 └── tray.rs     # tray menu: metric rows and Quit item
+assets/
+└── monitoring.svg   # app icon for the desktop launcher / dock
+scripts/
+└── install-dock.sh  # installs the launcher and pins it to Ubuntu Dock
 ```
 
 ## Tech stack

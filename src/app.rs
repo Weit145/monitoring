@@ -1,4 +1,6 @@
 use std::collections::VecDeque;
+use std::fs::{File, OpenOptions, TryLockError};
+use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 use glib::ControlFlow;
@@ -11,6 +13,12 @@ use crate::metrics::{Collector, Snapshot};
 use crate::tray;
 
 pub fn run() -> anyhow::Result<()> {
+    // The app has no window, so clicking the dock launcher again when it is
+    // already running would add a second tray icon. Keep only one instance.
+    let Some(_instance_lock) = acquire_instance_lock()? else {
+        return Ok(());
+    };
+
     gtk::init()
         .context("failed to initialize GTK; is a display available (DISPLAY / WAYLAND_DISPLAY)?")?;
 
@@ -85,6 +93,29 @@ pub fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
+fn acquire_instance_lock() -> anyhow::Result<Option<File>> {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    acquire_lock_at(&dir.join("monitoring.lock"))
+}
+
+fn acquire_lock_at(path: &Path) -> anyhow::Result<Option<File>> {
+    let file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(path)
+        .with_context(|| format!("failed to open lock file {}", path.display()))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(err)) => {
+            Err(err).with_context(|| format!("failed to lock {}", path.display()))
+        }
+    }
+}
+
 fn push_history(history: &mut VecDeque<f32>, load: f32) {
     while history.len() >= HISTORY_LEN {
         history.pop_front();
@@ -145,6 +176,26 @@ mod tests {
         assert_eq!(history.len(), HISTORY_LEN);
         assert_eq!(history.front().copied(), Some(0.9));
         assert_eq!(history.back().copied(), Some(1.0));
+    }
+
+    #[test]
+    fn instance_lock_prevents_second_instance() {
+        let path = std::env::temp_dir().join(format!(
+            "monitoring-lock-test-{}-{}.lock",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+
+        let first = acquire_lock_at(&path).unwrap().expect("first lock");
+        assert!(acquire_lock_at(&path).unwrap().is_none());
+
+        drop(first);
+        let second = acquire_lock_at(&path).unwrap().expect("lock after release");
+        drop(second);
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
